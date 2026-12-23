@@ -1,0 +1,15 @@
+# --- Hide repo/dev files (notes, git metadata) from visitors ---
+<FilesMatch "(\.md|\.gitignore)$">
+  # Old-style syntax on purpose: the home-directory .htaccess uses
+  # Satisfy Any + Allow from all, which overrides "Require all denied".
+  Order Allow,Deny
+  Deny from all
+</FilesMatch>
+
+# --- Hide old backup copies left on the server (not part of this repo) ---
+<FilesMatch "^(index\.(pre-.*|prev|vault-backup)\.html|claude-write-test\.txt)$">
+  # Old-style syntax on purpose: the home-directory .htaccess uses
+  # Satisfy Any + Allow from all, which overrides "Require all denied".
+  Order Allow,Deny
+  Deny from all
+</FilesMatch>
