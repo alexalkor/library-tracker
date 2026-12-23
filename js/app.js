@@ -1356,7 +1356,7 @@ function buildHero(){
     if(item.rating) meta.push(`<span class="hero-score">${scoreHTML(item.rating)}</span>`);
     if(item.year) meta.push(`<span>${item.year}</span>`);
     if(item.genre) meta.push(`<span>${item.genre}</span>`);
-    meta.push(`<span>${item.watched?(item.type==='game'?'Played':'Watched'):item.status===2?'In progress':'In backlog'}</span>`);
+    meta.push(`<span>${item.watched?(item.type==='game'?'Played':'Watched'):statusInfo(item).label}</span>`);
     const metaHTML=meta.map((m,j)=>j?`<span class="hero-dot"></span>${m}`:m).join('');
     return`<div class="hero-slide${i===0?' active':''}" data-hero-id="${item.id}" data-click="openDetail(${item.id})">
       <div class="hero-fallback" style="background:radial-gradient(ellipse at 75% 40%,${pal[1]},${pal[0]} 55%,#0b0b0f)"><span>${ICONS[item.type]}</span></div>
@@ -1764,6 +1764,7 @@ function seasonsText(arr){
 function statusInfo(item){
   const game=item.type==='game';
   if(item.watched) return {cls:'watched',icon:'✓',label:game?'Played':'Watched'};
+  if(item.status===3&&game) return {cls:'partial',icon:'◐',label:'Partly played'};
   if(item.status===3) return {cls:'partial',icon:seasonsText(item.seasonsWatched)||'◐',label:(seasonsText(item.seasonsWatched)||'Some seasons')+' watched'};
   if(item.status===2||(item.progress>0&&item.progress<100)) return {cls:'inprog',icon:'▶',label:game?'Playing':'In progress'+(item.progress?` · ${item.progress}%`:'')};
   return {cls:'unwatched',icon:'○',label:game?'Not played':'Not watched'};
@@ -2156,9 +2157,9 @@ function buildCompletedSection(){
     listEl.innerHTML=sample.map((it,i)=>clistRowHTML(it,i)).join('');
   }
 };
-// Continue: titles in progress (LEGO Star Wars and Life is Strange hidden)
+// Continue: titles in progress (no partly played games; LEGO Star Wars and Life is Strange hidden)
 const CONTINUE_HIDE=['lego star wars: the skywalker saga','lego star wars','life is strange'];
-function continueList(){return mixByType(getInProgress().filter(i=>!CONTINUE_HIDE.includes(String(i.title).toLowerCase())))}
+function continueList(){return mixByType(getInProgress().filter(i=>!(i.type==='game'&&i.status===3)&&!CONTINUE_HIDE.includes(String(i.title).toLowerCase())))}
 function renderProgressTrack(){
   const all=continueList();
   const filtered=progFilterType==='all'?all:all.filter(i=>i.type===progFilterType);
