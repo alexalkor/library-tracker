@@ -184,7 +184,7 @@ export function readLibrary(dir) {
 }
 export function writeLibrary(dir, { head, L }) {
   writeFileSync(join(dir, 'data/library.js'), head + 'window.LIBRARY={\nupdated:' + JSON.stringify(L.updated) + ',\nhero:' + JSON.stringify(L.hero)
-    + (L.top ? ',\ntop:' + JSON.stringify(L.top) : '')
+    + (L.recent ? ',\nrecent:' + JSON.stringify(L.recent) : '') + (L.top ? ',\ntop:' + JSON.stringify(L.top) : '')
     + ',\nitems:[\n' + L.items.map((i) => JSON.stringify(i)).join(',\n') + '\n]};\n');
 }
 export function writeDetails(dir, d) {

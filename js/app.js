@@ -56,14 +56,13 @@ function runActions(el,src,e){
 // (see replacePoster); any other broken picture hides itself.
 document.addEventListener('error',e=>{
   const el=e.target;if(!el.matches||!el.matches('img')) return;
-  const src=el.getAttribute('src'),item=src&&items.find(i=>posterCache[metaKey(i)]===src);
+  const src=el.dataset.full||el.getAttribute('src'),item=src&&items.find(i=>posterCache[metaKey(i)]===src);
   if(item) replacePoster(item,src);
-  else if(el.matches('img[data-hide-broken]')) el.style.display='none';
+  else if(el.matches('.mcard-poster-img')) el.style.display='none';
 },true);
-function goTop100(t){showPage('top100',document.querySelectorAll('.nav-link')[4]);switchT100(t)}
-function openCatPage(type,page,i){closeAllDD();resetCat(type);showPage(page,document.querySelectorAll('.nav-link')[i])}
-function ddOpenCat(type,page,el){closeAllDD();resetCat(type);showPage(page,el.closest('.nav-dropdown').querySelector('.nav-link'))}
-function ddOpenGenre(type,page,genre,el){closeAllDD();showPage(page,el.closest('.nav-dropdown').querySelector('.nav-link'));catFilterByGenre(type,genre)}
+function goTop100(t){t100Tab=t;showPage('top100')}
+function openCatPage(type,page){closeAllDD();resetCat(type);showPage(page)}
+function ddOpenGenre(type,page,genre){closeAllDD();catState[type].genre=genre;showPage(page)}
 function clearSpSearch(){document.getElementById('sp-search-input').value='';handleSpSearch('')}
 
 const ICONS={movie:'🎬',show:'📺',game:'🎮'};
@@ -78,7 +77,11 @@ let items=[],nextId=1,editId=null,detailItem=null,starVal=0,heroIdx=0,heroTimer=
 const catState={movie:{search:'',sort:'added',filter:'all',genre:'All'},show:{search:'',sort:'added',filter:'all',genre:'All'},game:{search:'',sort:'added',filter:'all',genre:'All'}};
 
 function getByType(type){return items.filter(i=>i.type===type)}
-function getTopRated(type,n=5){return getByType(type).filter(i=>i.rating>0).sort((a,b)=>b.rating-a.rating||b.year-a.year).slice(0,n)}
+// Finished, in progress or some seasons seen. Titles not started yet stay out of every ranking and home shelf.
+function isStarted(i){return !!i.watched||isInProgress(i)}
+// Ranking: my rating, then the public scores, then the newer title
+function byRank(a,b){return (b.rating||0)-(a.rating||0)||srcScore(b)-srcScore(a)||(b.year||0)-(a.year||0)}
+function getTopRated(type,n=5){return getByType(type).filter(i=>i.rating>0&&isStarted(i)).sort(byRank).slice(0,n)}
 function mixByType(arr){
   // Interleave movie/game/show in round-robin order
   const buckets={movie:[],game:[],show:[]};
@@ -104,7 +107,7 @@ function heroNav(d){
   goHero((heroIdx+d+slides.length)%slides.length);
   resetHeroTimer();
 }
-function startHeroTimer(){clearInterval(heroTimer);heroTimer=setInterval(()=>heroNav(1),5000)}
+function startHeroTimer(){clearInterval(heroTimer);heroTimer=setInterval(()=>{if(!document.hidden&&document.getElementById('page-home').classList.contains('active')) heroNav(1)},5000)}
 function resetHeroTimer(){clearInterval(heroTimer);startHeroTimer()}
 
 // ─── STATS ───
@@ -127,14 +130,6 @@ function setProgFilter(type){
   renderProgressTrack();
 }
 
-function buildProgress(){
-  const section=document.getElementById('progress-section');
-  const all=getInProgress();
-  if(!all.length){section.style.display='none';return;}
-  section.style.display='block';
-  renderProgressTrack();
-}
-
 // ─── GENRE STATE ───
 const genreFilter={};
 
@@ -146,13 +141,6 @@ function getGenres(type){
 }
 
 // ─── SPLIT PANEL (slider + ranked list) ───
-function buildSplitPanel(sliderId, listId, tabsId, countId, type, topN){
-  const all = getTopRated(type, 999);
-  buildHSlider(sliderId, all.slice(0, topN));
-  buildGenreTabs(tabsId, type);
-  renderClistForPanel(listId, tabsId, countId, type);
-}
-
 // ─── NAV DROPDOWNS ───
 const MOVIE_GENRES=['Action','Comedy','Drama','Horror','Sci-Fi','Thriller','Animation','Fantasy','Romance','Documentary','Western','Crime'];
 const SHOW_GENRES=['Drama','Comedy','Thriller','Crime','Sci-Fi','Animation','Horror','Fantasy','Reality','Documentary','Historical'];
@@ -348,35 +336,8 @@ function renderColList(type){
   if(moreBtn){moreBtn.style.display=rem>0?'block':'none';if(rem>0)moreBtn.textContent=`Show ${Math.min(rem,10)} more (${rem} left)`;}
 }
 
-function buildTop100(){
-  buildTop100AccordionAll();
-  ['movies','shows','games'].forEach(tab=>{
-    delete _fdrBuilt[`fdr-tab-rating-menu-${tab}`];
-    delete _fdrBuilt[`fdr-tab-genre-menu-${tab}`];
-    t100State[tab].shown=15;
-    renderT100List(tab);
-    // inject show-more button if missing
-    const bodyEl=document.getElementById('t100-body-'+tab);
-    if(bodyEl&&!document.getElementById('t100-more-'+tab)){
-      const btn=document.createElement('button');
-      btn.className='t100-show-more';btn.id='t100-more-'+tab;btn.style.display='none';
-      btn.onclick=()=>showMoreT100(tab);bodyEl.appendChild(btn);
-    }
-  });
-}
-function buildTop100AccordionAll(){
-  ['movie','show','game'].forEach(type=>{
-    // Reset build guards so menus re-populate after genre enrichment
-    delete _fdrBuilt[`fdr-col-rating-menu-${type}`];
-    delete _fdrBuilt[`fdr-col-genre-menu-${type}`];
-    t100State.all[type].shown=15;
-    renderColList(type);
-  });
-}
-
-// ══════ CATEGORY TABS ══════
-  // no longer used
-
+function buildTop100(){switchT100(t100Tab)}
+let t100Tab='all';
 function showMoreT100(tab){
   t100State[tab].shown+=10;
   renderT100List(tab);
@@ -386,8 +347,13 @@ function renderT100List(tab){
   const type={movies:'movie',shows:'show',games:'game'}[tab];
   const st=t100State[tab];
   const listEl=document.getElementById('t100-list-'+tab);
-  const moreEl=document.getElementById('t100-more-'+tab);
   if(!listEl) return;
+  let moreEl=document.getElementById('t100-more-'+tab);
+  if(!moreEl){
+    moreEl=document.createElement('button');
+    moreEl.className='t100-show-more';moreEl.id='t100-more-'+tab;
+    moreEl.addEventListener('click',()=>showMoreT100(tab));listEl.after(moreEl);
+  }
 
   // Rating dropdown
   const rMenuId=`fdr-tab-rating-menu-${tab}`;
@@ -428,15 +394,28 @@ function switchT100(tab){
   if(tabEl) tabEl.classList.add('active');
   const bodyEl=document.getElementById('t100-body-'+tab);
   if(bodyEl) bodyEl.classList.add('active');
-  if(tab==='all'){
-    buildTop100AccordionAll();
-  } else {
-    // Reset genre dropdown so it rebuilds with latest genres
-    delete _fdrBuilt[`fdr-tab-rating-menu-${tab}`];
-    delete _fdrBuilt[`fdr-tab-genre-menu-${tab}`];
-    t100State[tab].shown=15;
-    renderT100List(tab);
-  }
+  t100Tab=tab;
+  if(tab==='all') ['movie','show','game'].forEach(t=>{t100State.all[t].shown=15;renderColList(t)});
+  else {t100State[tab].shown=15;renderT100List(tab)}
+  if(document.getElementById('page-top100').classList.contains('active')) setURL(t100Hash(),true);
+}
+
+// Long lists: draw the first 60, then 60 more each time the reader gets near the end.
+const _listEnd=new WeakMap();
+function fillList(el,list,html,empty){
+  _listEnd.get(el)?.disconnect();
+  let n=0;
+  const more=()=>{el.insertAdjacentHTML('beforeend',list.slice(n,n+60).map((it,i)=>html(it,n+i)).join(''));n+=60};
+  el.innerHTML=list.length?'':empty;
+  if(!list.length) return;
+  more();el.scrollTop=0;
+  if(n>=list.length) return;
+  const io=new IntersectionObserver(es=>{
+    if(!es.some(e=>e.isIntersecting)) return;
+    io.disconnect();more();
+    if(n<list.length) io.observe(el.lastElementChild);
+  },{root:getComputedStyle(el).overflowY==='auto'?el:null,rootMargin:'800px'});
+  _listEnd.set(el,io);io.observe(el.lastElementChild);
 }
 
 // ─── H-SLIDER ───
@@ -766,9 +745,16 @@ async function replacePoster(item,bad){
   if(!next){delete metaCache[key];next=(await enrichMeta(item)).poster}
   posterCache[key]=next;
   if(metaCache[key]) metaCache[key].poster=next;
-  document.querySelectorAll('img').forEach(i=>{if(i.getAttribute('src')===bad){i.src=next;i.style.display=''}});
+  document.querySelectorAll('img').forEach(i=>{if(i.dataset.full===bad){i.dataset.full=next;i.src=sized(next,i.dataset.w);i.style.display=''}else if(i.getAttribute('src')===bad){i.src=next;i.style.display=''}});
   document.querySelectorAll('[style*="background-image"]').forEach(el=>{if(el.style.backgroundImage.includes(bad)) el.style.backgroundImage=`url("${next}")`});
 }
+// The same picture, only as big as it is shown: a list row doesn't need a 600 px poster. Other hosts keep their link.
+function sized(url,w){
+  return String(url).replace(/(m\.media-amazon\.com\/.*\._V1_)[^/]*\.jpg$/,`$1QL75_UX${w}_.jpg`)
+    .replace(/library_600x900_2x\.jpg$/,w>320?'library_600x900_2x.jpg':'library_600x900.jpg')
+    .replace(/(static\.tvmaze\.com\/uploads\/images\/)original_untouched/,w>210?'$1original_untouched':'$1medium_portrait');
+}
+function posterImg(url,w,cls){return `<img class="${cls||'thumb-img'}" src="${sized(url,w)}" data-full="${url}" data-w="${w}" alt="" loading="lazy" decoding="async">`}
 function titleCard(item){
   const pal=BG_PALETTES[item.type]||['#222','#333'],lines=[''];
   showName(item).split(/\s+/).forEach(w=>{const l=lines[lines.length-1];if(l&&(l+' '+w).length>13) lines.push(w);else lines[lines.length-1]=l?l+' '+w:w});
@@ -797,6 +783,7 @@ function applyMeta(item,meta){
 }
 
 // ── applyAndEnrich: called during render ──
+const _enriching=new Set();
 function applyAndEnrich(item){
   const key=metaKey(item);
   const cached=metaCache[key];
@@ -805,7 +792,9 @@ function applyAndEnrich(item){
     applyMeta(item,cached);
     return;
   }
-  // Always try to fetch if no poster in cache
+  // Look a missing poster up once per visit, when the title is first shown
+  if(_enriching.has(key)) return;
+  _enriching.add(key);
   enrichMeta(item).then(meta=>{
     if(meta){
       applyMeta(item,meta);
@@ -818,35 +807,6 @@ async function fetchPoster(item){const meta=await enrichMeta(item);return meta?.
 
 // ── patchDOMPoster: update all live DOM elements when poster arrives ──
 let _posterLoadCount=0;
-
-async function enrichAllItems(){
-  // Include null entries (previous failures) so they get retried
-  const todo=items.filter(i=>!metaCache[metaKey(i)]||!metaCache[metaKey(i)].poster);
-  if(!todo.length){
-    // Already cached - just rebuild genre bars
-    ['movie','show','game'].forEach(t=>buildCatGenreBar(t));
-    return;
-  }
-  const BATCH=6,DELAY=200;
-  for(let i=0;i<todo.length;i+=BATCH){
-    await Promise.all(todo.slice(i,i+BATCH).map(it=>enrichMeta(it).then(m=>{if(m){applyMeta(it,m);if(m.poster)patchDOMPoster(it,m.poster);}})));
-    // Rebuild genre bars progressively as genres come in
-    ['movie','show','game'].forEach(t=>buildCatGenreBar(t));
-    if(i+BATCH<todo.length) await new Promise(r=>setTimeout(r,DELAY));
-  }
-  // Reset fdr guards so genre dropdowns rebuild with enriched data
-  ['movie','show','game'].forEach(type=>{
-    delete _fdrBuilt[`fdr-col-rating-menu-${type}`];
-    delete _fdrBuilt[`fdr-col-genre-menu-${type}`];
-  });
-  ['movies','shows','games'].forEach(tab=>{
-    delete _fdrBuilt[`fdr-tab-rating-menu-${tab}`];
-    delete _fdrBuilt[`fdr-tab-genre-menu-${tab}`];
-  });
-  renderAll();
-  buildTop100();
-  ['movie','show','game'].forEach(t=>buildCatGenreBar(t));
-}
 
 // ─── CATEGORY PAGES ───
 function getCatGenres(type){
@@ -916,7 +876,6 @@ function resetCat(type){
   document.querySelectorAll('[id^="'+prefix+'-"]').forEach(b=>b.classList.remove('active'));
   const allBtn=document.getElementById(prefix+'-all');
   if(allBtn) allBtn.classList.add('active');
-  renderCat(type);
 }
 function catSearch(type,q){
   catState[type].search=q;
@@ -965,39 +924,69 @@ function toast(msg,bg){
 }
 
 // ─── PAGE NAV ───
-function showPage(name,btn){
-  closeNavSearch();
-  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-  document.getElementById('page-'+name).classList.add('active');
-  document.querySelectorAll('.nav-link').forEach(b=>{
+// Each page has an address, so links and the browser's back button work: /#top100, /#top100/movies, /#movies,
+// a title /#movies/12-the-matrix, a search /#search=words. Only the page you open is drawn. One HTML file serves
+// them all: separate files per page were measured (Dec 2026) and load no faster.
+const PAGES={home:'Your Media Collection',movies:'Movies',shows:'Shows',games:'Games',top100:'Top 100',profile:'Profile',import:'Run your own'};
+if('scrollRestoration' in history) history.scrollRestoration='manual';
+function setURL(hash,replace){
+  const url=location.pathname+(hash?'#'+hash:'');
+  if(url===location.pathname+location.hash) return;
+  if(replace) return history.replaceState(history.state,'',url);
+  history.replaceState({...history.state,y:Math.round(scrollY)},'');
+  history.pushState({inside:true},'',url);
+}
+function t100Hash(){return t100Tab==='all'?'top100':'top100/'+t100Tab}
+const _built=new Set();
+function activatePage(name,title){
+  document.title='LIBRARY — '+(title||PAGES[name]);
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
+  const nav={home:0,movies:1,shows:2,games:3,top100:4,profile:5,import:6}[name];
+  document.querySelectorAll('.nav-link').forEach((b,i)=>{
     b.classList.remove('active','movie-active','show-active','game-active');
+    if(i===nav) b.classList.add({movies:'movie-active',shows:'show-active',games:'game-active'}[name]||'active');
   });
-  if(btn){
-    if(name==='movies') btn.classList.add('movie-active');
-    else if(name==='shows') btn.classList.add('show-active');
-    else if(name==='games') btn.classList.add('game-active');
-    else btn.classList.add('active');
-  }
+}
+function renderPage(name){
+  _built.add(name);
+  if(name==='home') renderHome();
   if(name==='movies') renderCat('movie');
   if(name==='shows') renderCat('show');
   if(name==='games') renderCat('game');
   if(name==='top100') buildTop100();
-  if(name==='profile'&&typeof buildProfile==='function') buildProfile();
-  updateNavSearchVisibility();
+  if(name==='profile') loadDetails().then(buildProfile);
 }
+function showPage(name){
+  setURL(name==='home'?'':name==='top100'?t100Hash():name);
+  activatePage(name);
+  if(name!=='home'||!_built.has('home')) renderPage(name);
+  else window.dispatchEvent(new Event('resize')); // puts the hero posters back in place
+  scrollTo(0,0);
+}
+// Show what the address says: on the first load and for the browser's back and forward buttons.
+function route(){
+  let hash='';try{hash=decodeURIComponent(location.hash.slice(1))}catch(e){}
+  const [first,rest]=hash.split('/'),name=Object.hasOwn(PAGES,first)?first:'home';
+  const item=/^(movies|shows|games)$/.test(first)&&items.find(i=>i.id===parseInt(rest,10));
+  if(item) showItem(item);
+  else if(hash.startsWith('search=')) showSearch(hash.slice(7));
+  else{
+    if(name==='top100') t100Tab=['movies','shows','games'].includes(rest)?rest:'all';
+    activatePage(name);
+    if(!_built.has(name)||name==='top100') renderPage(name);
+    if(name==='home') window.dispatchEvent(new Event('resize'));
+  }
+  scrollTo(0,history.state&&history.state.y||0);
+}
+window.addEventListener('popstate',route);
 
 // ─── RENDER ALL ───
-function renderAll(){
-  buildHero();buildStats();buildProgress();buildNavDropdowns();
-  // home split panels
+function renderHome(){
+  buildHero();buildStats();buildProgress();
   buildSplitPanel('home-movie-slider','home-movie-list','home-movie-genre-tabs','home-movie-list-count','movie',12);
   buildSplitPanel('home-show-slider','home-show-list','home-show-genre-tabs','home-show-list-count','show',12);
   buildSplitPanel('home-game-slider','home-game-list','home-game-genre-tabs','home-game-list-count','game',12);
   buildCompletedSection();
-  buildBacklogSection();
-  buildTop100();
-  // renderCat handles genre bar + slider + list + grid for each cat page
-  renderCat('movie');renderCat('show');renderCat('game');
 }
 
 // ═══════════════════════════════════════════════════
@@ -1008,16 +997,10 @@ function renderAll(){
 //  ITEM PAGE
 // ═══════════════════════════════════════════════════
 let currentItemId=null;
-let pageStack=[];
 
 function goBack(){
-  const prev=pageStack.pop();
-  if(prev){
-    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-    document.getElementById('page-'+prev).classList.add('active');
-  } else {
-    showPage('home',document.querySelector('.nav-link'));
-  }
+  if(history.state&&history.state.inside) history.back();
+  else showPage(detailItem?detailItem.type+'s':'home');
 }
 
 // Replace openDetail with item page navigation
@@ -1025,10 +1008,6 @@ function goBack(){
 async function openItemPage(id){
   const item=items.find(i=>i.id===id);
   if(!item) return;
-  // Switch to item page
-  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-  document.getElementById('page-item').classList.add('active');
-  window.scrollTo(0,0);
 
   // ── Poster ──
   const posterEl=document.getElementById('ip-poster');
@@ -1038,7 +1017,7 @@ async function openItemPage(id){
   // Remove any existing img
   posterEl.querySelectorAll('img').forEach(i=>i.remove());
   fetchPoster(item).then(url=>{
-    if(url){
+    if(url&&currentItemId===item.id){
       iconEl.textContent='';
       const img=document.createElement('img');
       img.src=url;img.alt=showName(item);img.style.cssText='width:100%;height:100%;object-fit:cover;position:absolute;inset:0;border-radius:12px';
@@ -1077,6 +1056,7 @@ async function openItemPage(id){
 
   // Details come from details.json
   fetchItemDetails(item).then(details=>{
+    if(currentItemId!==item.id) return;
     if(!details){
       renderSubtitleRow(item, item.genre||'');
       const descEl=document.getElementById('ip-description');
@@ -1165,6 +1145,11 @@ document.addEventListener('click',e=>{
 
 // ─── SEARCH PAGE ───
 function openSearchPage(query){
+  setURL('search='+encodeURIComponent(query||''));
+  showSearch(query);
+  scrollTo(0,0);
+}
+function showSearch(query){
   closeGSearch();
   spState.query=query||'';
   spState.type='all'; spState.status='all'; spState.rating='all'; spState.sort='relevance';
@@ -1174,10 +1159,7 @@ function openSearchPage(query){
   const si=document.getElementById('sp-search-input');
   if(si){ si.value=spState.query; si.nextElementSibling.classList.toggle('visible',!!spState.query); }
   document.getElementById('sp-sort').value='relevance';
-  // Navigate to search page
-  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-  document.getElementById('page-search').classList.add('active');
-  document.querySelectorAll('.nav-link').forEach(b=>b.classList.remove('active','movie-active','show-active','game-active'));
+  activatePage('search','Search');
   renderSpResults();
 }
 
@@ -1204,10 +1186,6 @@ function setSpFilter(filterType, val, btn){
 
 // ─── NAV SEARCH ICON + OVERLAY ───
 
-function closeNavSearch(){
-  const overlay = document.getElementById('nav-search-overlay');
-  if(overlay) overlay.classList.remove('visible');
-}
 
 // Show/hide nav search icon based on active page
 // Home page has its own inline search bar — icon not needed there
@@ -1246,37 +1224,6 @@ document.addEventListener('click',e=>{
 // ═══ MCARD RATINGS BADGES ═══
 
 // ═══ GETTERS for completed / backlog ═══
-function getCompleted(n=40){
-  return mixByType(items.filter(i=>i.watched)).slice(0,n);
-}
-
-// ═══ BUILD COMPLETED & BACKLOG PANELS ═══
-function buildCompletedSection(){
-  const list=getCompleted();
-  const countEl=document.getElementById('completed-count');
-  const lcountEl=document.getElementById('completed-list-count');
-  if(countEl) countEl.textContent=`${items.filter(i=>i.watched).length} total`;
-  buildHSlider('completed-slider',list);
-  // Right-side ranked list: most recently completed
-  const listEl=document.getElementById('completed-list');
-  if(listEl){
-    const recent=items.filter(i=>i.watched).sort((a,b)=>b.added-a.added).slice(0,20);
-    if(lcountEl) lcountEl.textContent=recent.length+' items';
-    listEl.innerHTML=recent.map((item,i)=>{
-      applyAndEnrich(item);
-      const poster=posterCache[metaKey(item)];
-      const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center;`:`background:${FALLBACK_COLORS[item.type][0]}`;
-      return`<div class="clist-item" data-click="openDetail(${item.id})">
-        <div class="clist-rank">${i+1}</div>
-        <div class="cthumb" data-id="${item.id}" style="width:26px;height:36px;border-radius:4px;flex-shrink:0;${bg};display:flex;align-items:center;justify-content:center;font-size:13px">${poster?'':ICONS[item.type]}</div>
-        <div class="clist-title" title="${fullName(item)}">${showName(item)}</div>
-        <div class="clist-year" style="flex-shrink:0"><span class="type-dot ${item.type}" style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:3px"></span>${item.year||''}</div>
-        <div class="clist-score">${item.rating||''}</div>
-      </div>`;
-    }).join('');
-  }
-}
-
 // ═══════════════════════════════════════════════════════
 //  WORLD TOP 100 — pre-seeded with IMDb/RT/Audience scores
 //  Alkor rating left 0 unless item was in personal collection
@@ -1308,8 +1255,6 @@ function toggleTheme(){
   try{localStorage.setItem('library_theme',next)}catch(e){}
 }
 
-// ── Personal panel, sign-in and community reviews removed ──
-function updateNavSearchVisibility(){}
 
 // ── Rating helpers (1–10) ──
 function scoreLabel(r){
@@ -1415,8 +1360,8 @@ function buildHero(){
     const metaHTML=meta.map((m,j)=>j?`<span class="hero-dot"></span>${m}`:m).join('');
     return`<div class="hero-slide${i===0?' active':''}" data-hero-id="${item.id}" data-click="openDetail(${item.id})">
       <div class="hero-fallback" style="background:radial-gradient(ellipse at 75% 40%,${pal[1]},${pal[0]} 55%,#0b0b0f)"><span>${ICONS[item.type]}</span></div>
-      <div class="hero-bg" id="hero-bg-${item.id}" style="${poster?`background-image:url('${poster}')`:''}"></div>
-      <img class="hero-backdrop${bd?' loaded':''}" id="hero-bd-${item.id}" alt="" decoding="async" ${bd?`src="${bd}"`:''}>
+      <div class="hero-bg" id="hero-bg-${item.id}" style="${poster?`background-image:url('${sized(poster,300)}')`:''}"></div>
+      <img class="hero-backdrop${bd?' loaded':''}" id="hero-bd-${item.id}" alt="" decoding="async" ${bd?(i?`data-src="${bd}"`:`src="${bd}" fetchpriority="high"`):''}>
       <div class="hero-overlay"></div>
       <div class="wrap hero-inner">
         <div class="hero-content">
@@ -1428,21 +1373,27 @@ function buildHero(){
             <button class="btn gold" data-click="event.stopPropagation();openDetail(${item.id})">View Details</button>
           </div>
         </div>
-        <div class="hero-poster" id="hero-poster-${item.id}">${poster?`<img src="${poster}" alt="">`:''}</div>
+        <div class="hero-poster" id="hero-poster-${item.id}">${poster?`<img alt="">`:''}</div>
       </div>
     </div>`;
   }).join('');
   dots.innerHTML=heroItems.map((_,i)=>`<button class="${i===0?'active':''}" data-click="goHero(${i});resetHeroTimer()" aria-label="Slide ${i+1}"></button>`).join('');
-  heroIdx=0;startHeroTimer();
+  heroIdx=0;startHeroTimer();setTimeout(()=>loadHeroPictures(1),1500);
   heroItems.forEach(item=>{
     if(BACKDROPS[metaKey(item)]) return;
     fetchBackdrop(item).then(url=>setBackdropImg(document.getElementById('hero-bd-'+item.id),url));
   });
 }
+// The wide picture of a slide loads just before it is shown
+function loadHeroPictures(n){
+  const im=document.querySelectorAll('#hero-track .hero-backdrop')[n];
+  if(im&&im.dataset.src){im.src=im.dataset.src;delete im.dataset.src}
+}
 function goHero(idx){
   const slides=document.querySelectorAll('.hero-slide');
   if(!slides.length) return;
   heroIdx=Math.max(0,Math.min(idx,slides.length-1));
+  loadHeroPictures(heroIdx);loadHeroPictures((heroIdx+1)%slides.length);
   slides.forEach((s,i)=>s.classList.toggle('active',i===heroIdx));
   document.querySelectorAll('#hero-dots button').forEach((d,i)=>d.classList.toggle('active',i===heroIdx));
 }
@@ -1454,32 +1405,30 @@ function renderColItem(item, rank){
   const rc=rank===1?'gold':rank===2?'silver':rank===3?'bronze':'';
   applyAndEnrich(item);
   const poster=posterCache[metaKey(item)];
-  const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center`:'';
   return`<div class="t100-col-item" data-click="openDetail(${item.id})">
     <div class="tci-rank ${rc}">${rank}</div>
-    <div class="tci-thumb" data-id="${item.id}" style="${bg}">${poster?'':ICONS[item.type]}</div>
+    <div class="tci-thumb" data-id="${item.id}">${poster?posterImg(poster,90):ICONS[item.type]}</div>
     <div class="tci-info">
       <div class="tci-title" title="${fullName(item)}">${showName(item)}</div>
       <div class="tci-meta">${[item.year,item.genre?item.genre.split(/[,\/]/)[0].trim():''].filter(Boolean).join(' · ')}</div>
     </div>
-    <div class="tci-score">${item.rating}</div>
+    <div class="tci-score">${item.rating||'–'}</div>
   </div>`;
 }
 function renderBigItem(item, rank){
   const rc=rank===1?'gold':rank===2?'silver':rank===3?'bronze':'';
   applyAndEnrich(item);
   const poster=posterCache[metaKey(item)];
-  const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center`:'';
   const badges=ratingBadgesHTML(item).replace('<div class="mcard-ratings">','').replace(/<\/div>$/,'');
   const src=badges?[badges]:[];
   return`<div class="big-item" data-click="openDetail(${item.id})">
     <div class="big-rank ${rc}">${rank}</div>
-    <div class="big-icon-sm" data-id="${item.id}" style="${bg}">${poster?'':ICONS[item.type]}</div>
+    <div class="big-icon-sm" data-id="${item.id}">${poster?posterImg(poster,120):ICONS[item.type]}</div>
     <div class="big-info">
       <div class="big-title" title="${fullName(item)}">${showName(item)}</div>
       <div class="big-meta">${item.year?`<span>${item.year}</span>`:''}${item.genre?`<span>${item.genre.split(/[,\/]/)[0].trim()}</span>`:''}</div>
     </div>
-    <div class="big-right"><div class="big-score">${item.rating}<sub>/10</sub></div>${src.length?`<div class="big-src">${src.join('')}</div>`:''}</div>
+    <div class="big-right"><div class="big-score">${item.rating||'–'}<sub>/10</sub></div>${src.length?`<div class="big-src">${src.join('')}</div>`:''}</div>
   </div>`;
 }
 
@@ -1496,11 +1445,7 @@ function renderCatGrid(type){
   const rt=document.getElementById(`cat-${type}-rank-title`);
   if(rt) rt.textContent=g==='All'?`Top ${plural}`:`Top ${g}`;
   if(!el) return;
-  if(!list.length){
-    el.innerHTML=`<div class="empty-state" style="grid-column:1/-1"><span class="ei">${ICONS[type]}</span><h3>Nothing found</h3><p>Try adjusting your filters or add something new.</p></div>`;
-  } else {
-    el.innerHTML=list.map(i=>mCardHTML(i)).join('');
-  }
+  fillList(el,list,i=>mCardHTML(i),`<div class="empty-state" style="grid-column:1/-1"><span class="ei">${ICONS[type]}</span><h3>Nothing found</h3><p>Try adjusting your filters or add something new.</p></div>`);
 }
 
 // ── SEARCH ──
@@ -1517,9 +1462,8 @@ function showGResultsFor(q,boxId){
   const qSafe=esc(q.replace(/\\/g,'\\\\').replace(/'/g,"\\'"));
   const rows=top.map(item=>{
     const poster=posterCache[metaKey(item)];
-    const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center`:'';
     return`<div class="gsr-item" data-click="box_closeAll();openDetail(${item.id})">
-      <div class="gsr-thumb" style="${bg}">${poster?'':ICONS[item.type]}</div>
+      <div class="gsr-thumb">${poster?posterImg(poster,90):ICONS[item.type]}</div>
       <div class="gsr-info">
         <div class="gsr-title" title="${fullName(item)}">${showName(item)}</div>
         <div class="gsr-meta">
@@ -1554,11 +1498,7 @@ function renderSpResults(){
   if(countEl) countEl.textContent=`${results.length} result${results.length!==1?'s':''}${q?' for "'+q+'"':''}`;
   const grid=document.getElementById('sp-grid');
   if(!grid) return;
-  if(!results.length){
-    grid.innerHTML='<div class="empty-state" style="grid-column:1/-1"><span class="ei">⌕</span><h3>Nothing found</h3><p>Try different search terms or adjust the filters.</p></div>';
-    return;
-  }
-  grid.innerHTML=results.map(i=>mCardHTML(i)).join('');
+  fillList(grid,results,i=>mCardHTML(i),'<div class="empty-state" style="grid-column:1/-1"><span class="ei">⌕</span><h3>Nothing found</h3><p>Try different search terms or adjust the filters.</p></div>');
 }
 
 // ── ITEM PAGE ──
@@ -1601,7 +1541,7 @@ function decorateItemPage(item){
   bg.style.backgroundImage=posterCache[k]?`url('${posterCache[k]}')`:`linear-gradient(135deg,${pal[0]},${pal[1]})`;
   img.classList.remove('loaded');img.removeAttribute('src');
   fetchPoster(item).then(url=>{if(url&&currentItemId===item.id) bg.style.backgroundImage=`url('${url}')`;});
-  fetchBackdrop(item).then(url=>{if(currentItemId===item.id) setBackdropImg(img,url);});
+  loadDetails().then(()=>fetchBackdrop(item)).then(url=>{if(currentItemId===item.id) setBackdropImg(img,url);});
   renderItemActions(item);
   const rw=document.getElementById('ip-review-wrap');
   document.getElementById('ip-review').textContent=item.review||'';
@@ -1610,11 +1550,15 @@ function decorateItemPage(item){
 function openDetail(id){
   const item=items.find(i=>i.id===id);
   if(!item) return;
-  currentItemId=id;
+  setURL(item.type+'s/'+item.id+'-'+showName(item).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''));
+  showItem(item);
+  scrollTo(0,0);
+}
+function showItem(item){
+  currentItemId=item.id;
   detailItem=item;
-  const activePage=document.querySelector('.page.active');
-  if(activePage&&activePage.id!=='page-item') pageStack.push(activePage.id.replace('page-',''));
-  openItemPage(id);
+  activatePage('item',showName(item));
+  openItemPage(item.id);
   decorateItemPage(item);
 }
 
@@ -1631,16 +1575,11 @@ function patchDOMPoster(item,poster){
     const ic=el.querySelector('.mcard-icon'); if(ic) ic.style.display='none';
     const pl=el.querySelector('.mcard-plabel'); if(pl) pl.style.display='none';
   });
-  const setBg=el=>{el.style.backgroundImage=`url(${poster})`;el.style.backgroundSize='cover';el.style.backgroundPosition='center';el.textContent='';};
+  const setBg=el=>{el.innerHTML=posterImg(poster,120)};
   document.querySelectorAll(`.pcard[data-id="${item.id}"] .pcard-icon`).forEach(setBg);
   document.querySelectorAll(`.cthumb[data-id="${item.id}"]`).forEach(setBg);
   document.querySelectorAll(`.big-icon-sm[data-id="${item.id}"]`).forEach(setBg);
-  document.querySelectorAll(`.tci-thumb[data-id="${item.id}"]`).forEach(el=>{
-    if(!el.querySelector('img')){
-      const img=document.createElement('img');img.src=poster;img.loading='lazy';img.alt='';
-      el.innerHTML='';el.appendChild(img);
-    }
-  });
+  document.querySelectorAll(`.tci-thumb[data-id="${item.id}"]`).forEach(setBg);
   const heroBg=document.getElementById(`hero-bg-${item.id}`);
   if(heroBg) heroBg.style.backgroundImage=`url('${poster}')`;
   const heroPoster=document.getElementById(`hero-poster-${item.id}`);
@@ -1649,13 +1588,6 @@ function patchDOMPoster(item,poster){
 
 // ── ADD / EDIT ──
 document.addEventListener('keydown',e=>{if(e.key==='Escape') document.querySelectorAll('.modal-bg.open').forEach(m=>m.classList.remove('open'));});
-
-// Nav dropdown genres select the category's genre filter (grid + ranked sidebar)
-function catFilterByGenre(type, genre){
-  catState[type].genre=genre;
-  renderCat(type);
-  window.scrollTo(0,0);
-}
 
 // ── Category ranking: every title in the selected genre, ranked by your rating, then by source scores ──
 function srcScore(i){
@@ -1668,8 +1600,7 @@ function srcScore(i){
 function getCatRanked(type,genre){
   let all=getByType(type);
   if(genre&&genre!=='All') all=all.filter(i=>i.genre&&i.genre.toLowerCase().includes(genre.toLowerCase()));
-  return all.filter(i=>i.rating>0||srcScore(i)>0)
-    .sort((a,b)=>(b.rating||0)-(a.rating||0)||srcScore(b)-srcScore(a)||showName(a).localeCompare(showName(b),undefined,{numeric:true}));
+  return all.filter(i=>isStarted(i)&&(i.rating>0||srcScore(i)>0)).sort(byRank);
 }
 
 function renderClistForPanel(listId,tabsId,countId,type){
@@ -1680,21 +1611,9 @@ function renderClistForPanel(listId,tabsId,countId,type){
   if(cnt) cnt.textContent=all.length?`${all.length} titles`:'';
   const el=document.getElementById(listId);
   if(!el) return;
-  if(!all.length){el.innerHTML=`<div class="muted-note" style="text-align:center">No rated or scored ${g==='All'?'':g+' '}titles yet</div>`;return;}
-  el.innerHTML=all.map((item,i)=>clistRowHTML(item,i)).join('');
+  fillList(el,all,clistRowHTML,`<div class="muted-note" style="text-align:center">No rated or scored ${g==='All'?'':g+' '}titles yet</div>`);
 }
 // Home shelves keep the original "your ratings" ranking
-function renderClistHome(listId,countId,type){
-  const activeGenre=genreFilter['home-'+type]||'All';
-  let all=getTopRated(type,999);
-  if(activeGenre!=='All') all=all.filter(i=>i.genre&&i.genre.toLowerCase().includes(activeGenre.toLowerCase()));
-  const cnt=document.getElementById(countId);
-  if(cnt) cnt.textContent=all.length?`${all.length} rated`:'';
-  const el=document.getElementById(listId);
-  if(!el) return;
-  if(!all.length){el.innerHTML=`<div class="muted-note" style="text-align:center">No results</div>`;return;}
-  el.innerHTML=all.map((item,i)=>clistRowHTML(item,i)).join('');
-}
 function buildGenreTabs(tabsId,type){
   const el=document.getElementById(tabsId);
   if(!el) return;
@@ -1740,13 +1659,13 @@ function buildNavDropdowns(){
     const MAX=type==='game'?6:8;
     const groups=ddGroupGenres(type,genres);
     const total=getByType(type).length;
-    const item=(g,n)=>`<button class="nav-dropdown-item" data-click="ddOpenGenre('${type}','${pageName}','${esc(g.replace(/\\/g,'\\\\').replace(/'/g,"\\'"))}',this)">${esc(g)}<span class="nav-dd-count">${n}</span></button>`;
+    const item=(g,n)=>`<button class="nav-dropdown-item" data-click="ddOpenGenre('${type}','${pageName}','${esc(g.replace(/\\/g,'\\\\').replace(/'/g,"\\'"))}')">${esc(g)}<span class="nav-dd-count">${n}</span></button>`;
     el.style.setProperty('--dd-cols',type==='game'?4:3);
-    el.innerHTML=`<button class="nav-dd-head" data-click="ddOpenCat('${type}','${pageName}',this)"><span class="nav-dd-dot" style="background:var(--${type})"></span>All ${label}<span class="nav-dd-total">${total} titles</span></button>
+    el.innerHTML=`<button class="nav-dd-head" data-click="openCatPage('${type}','${pageName}')"><span class="nav-dd-dot" style="background:var(--${type})"></span>All ${label}<span class="nav-dd-total">${total} titles</span></button>
       <div class="nav-dd-grid">`+groups.map(gr=>{
         const shown=gr.items.slice(0,MAX),rest=gr.items.length-shown.length;
         return `<div class="nav-dd-group"><div class="nav-dd-title">${esc(gr.title)}</div>`+shown.map(x=>item(x.g,x.n)).join('')+
-          (rest>0?`<button class="nav-dropdown-item more" data-click="ddOpenCat('${type}','${pageName}',this)">+ ${rest} more…</button>`:'')+`</div>`;
+          (rest>0?`<button class="nav-dropdown-item more" data-click="openCatPage('${type}','${pageName}')">+ ${rest} more…</button>`:'')+`</div>`;
       }).join('')+`</div>`;
   });
 }
@@ -1762,7 +1681,7 @@ function renderCat(type){
   if(sub){
     const t=getByType(type);
     const w=t.filter(i=>i.watched).length;
-    sub.textContent=`${t.length-w} in backlog · ${t.length} titles · ${w} ${type==='game'?'played':'watched'}`;
+    sub.textContent=`${w} ${type==='game'?'played':'watched'} · ${t.length} titles`;
   }
 }
 
@@ -1772,15 +1691,15 @@ function buildStats(){
   document.getElementById('home-stats').innerHTML=defs.map(([t,label,done,page],i)=>{
     const all=getByType(t);
     const w=all.filter(x=>x.watched).length;
-    const b=all.length-w;
+    const b=all.filter(x=>!isStarted(x)).length;
     const pct=all.length?Math.round(w/all.length*100):0;
-    return`<button class="ov-card" style="--c:var(--${t})" data-click="openCatPage('${t}','${page}',${i+1})">
+    return`<button class="ov-card" style="--c:var(--${t})" data-click="openCatPage('${t}','${page}')">
       <div class="ov-head"><span class="ov-label">${label}</span><span class="ov-go">Browse →</span></div>
-      <div class="ov-total">${b}<small>in backlog</small></div>
+      <div class="ov-total">${w}<small>${done.toLowerCase()}</small></div>
       <div class="ov-bar" title="${pct}% ${done.toLowerCase()}"><i style="width:${pct}%"></i></div>
       <div class="ov-rows">
         <span><i style="background:var(--line-2)"></i>Overall <b>${all.length}</b></span>
-        <span><i style="background:var(--c)"></i>${done} <b>${w}</b></span>
+        <span><i style="background:var(--line-2)"></i>Not started <b>${b}</b></span>
         <span style="margin-left:auto"><b>${pct}%</b> done</span>
       </div>
     </button>`;
@@ -1793,7 +1712,7 @@ function applySources(){
   items.forEach(it=>{
     const k=metaKey(it);
     if(it.poster){posterCache[k]=it.poster;metaCache[k]={...(metaCache[k]||{}),poster:it.poster};}
-    if(it.backdrop&&!BACKDROPS[k]) BACKDROPS[k]=it.backdrop;
+    if(it.backdrop) BACKDROPS[k]=it.backdrop;
   });
 }
 
@@ -1851,21 +1770,6 @@ function statusInfo(item){
 }
 function statusChip(item){const s=statusInfo(item);return `<span class="st-chip ${s.cls}">${s.cls==='partial'?'◐':s.icon} ${s.label}</span>`;}
 function getInProgress(){return items.filter(i=>!i.watched&&(i.status===2||i.status===3||(i.progress>0&&i.progress<100)))}
-function buildBacklogSection(){
-  const backlogItems=items.filter(i=>!i.watched&&i.status!==2&&i.status!==3);
-  const list=mixByType(backlogItems).slice(0,40);
-  const countEl=document.getElementById('backlog-count');
-  const lcountEl=document.getElementById('backlog-list-count');
-  if(countEl) countEl.textContent=`${backlogItems.length} total`;
-  buildHSlider('backlog-slider',list);
-  const listEl=document.getElementById('backlog-list');
-  if(listEl){
-    const sample=mixByType(backlogItems).slice(0,20);
-    if(lcountEl) lcountEl.textContent=sample.length+' items';
-    listEl.innerHTML=sample.map((item,i)=>clistRowHTML(item,i)).join('');
-  }
-}
-
 // card + row markup with the status icon
 function mCardHTML(item){
   const pal=FALLBACK_COLORS[item.type];
@@ -1875,7 +1779,7 @@ function mCardHTML(item){
   const st=statusInfo(item);
   return`<div class="mcard" data-id="${item.id}" title="${fullName(item)}" data-click="openDetail(${item.id})">
     <div class="mcard-poster" style="background:linear-gradient(160deg,${pal[0]},${pal[1]})">
-      ${poster?`<img class="mcard-poster-img" src="${poster}" alt="" loading="lazy" data-hide-broken>`:''}
+      ${poster?posterImg(poster,300,'mcard-poster-img'):''}
       <div class="mcard-icon" style="${poster?'display:none':''}">${ICONS[item.type]}</div>
       <div class="mcard-plabel" style="${poster?'display:none':''}">${showName(item)}</div>
       <div class="mcard-status ${st.cls}" title="${st.label}">${st.icon}</div>
@@ -1893,7 +1797,7 @@ function clistRowHTML(item,i){
   const rc=i===0?'gold':i===1?'silver':i===2?'bronze':'';
   applyAndEnrich(item);
   const poster=posterCache[metaKey(item)];
-  const thumbStyle=poster?`background-image:url(${poster});background-size:cover;background-position:center;`:`background:${FALLBACK_COLORS[item.type][0]}`;
+  const thumbStyle=`background:${FALLBACK_COLORS[item.type][0]}`;
   const score=item.rating?`<div class="clist-score" title="Alkor rating">${item.rating}</div>`
     :item.imdbRating?`<div class="clist-score src" title="IMDb">${item.imdbRating}</div>`
     :item.rtScore?`<div class="clist-score src" title="${item.type==='game'?'Metascore':'Tomatometer'}">${item.rtScore}${item.type==='game'?'':'%'}</div>`
@@ -1901,36 +1805,12 @@ function clistRowHTML(item,i){
   const st=statusInfo(item);
   return`<div class="clist-item" data-click="openDetail(${item.id})">
     <div class="clist-rank ${rc}">${i+1}</div>
-    <div class="cthumb" data-id="${item.id}" style="width:26px;height:38px;border-radius:4px;flex-shrink:0;${thumbStyle};display:flex;align-items:center;justify-content:center;font-size:13px">${poster?'':ICONS[item.type]}</div>
+    <div class="cthumb" data-id="${item.id}" style="width:26px;height:38px;border-radius:4px;flex-shrink:0;${thumbStyle};display:flex;align-items:center;justify-content:center;font-size:13px">${poster?posterImg(poster,90):ICONS[item.type]}</div>
     <div class="clist-title" title="${fullName(item)}">${showName(item)}</div>
     <div class="clist-year">${item.year||''}</div>
     ${score}
     <div class="clist-watched ${st.cls==='watched'?'yes':st.cls==='unwatched'?'no':st.cls}" title="${st.label}">${st.icon}</div>
   </div>`;
-}
-function renderProgressTrack(){
-  const all=mixByType(getInProgress());
-  const filtered=progFilterType==='all'?all:all.filter(i=>i.type===progFilterType);
-  const track=document.getElementById('progress-track');
-  const countEl=document.getElementById('in-progress-count');
-  if(countEl) countEl.textContent=filtered.length?`${filtered.length} items`:'';
-  if(!filtered.length){track.innerHTML=`<div class="muted-note">Nothing in progress here</div>`;return;}
-  track.innerHTML=filtered.map(item=>{
-    applyAndEnrich(item);
-    const poster=posterCache[metaKey(item)];
-    const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center;`:'';
-    const partial=item.status===3;
-    const pct=partial?0:(item.progress||0);
-    return`<div class="pcard" data-id="${item.id}" data-click="openDetail(${item.id})">
-      <div class="pcard-icon" style="${bg}">${poster?'':ICONS[item.type]}</div>
-      <div class="pcard-info">
-        <div class="pcard-type ${item.type}">${TYPE_LABEL[item.type]}</div>
-        <div class="pcard-title" title="${fullName(item)}">${showName(item)}</div>
-        ${partial?'':`<div class="pcard-bar-wrap"><div class="pcard-bar ${item.type}" style="width:${pct}%"></div></div>`}
-        <div class="pcard-prog">${partial?statusInfo(item).label:pct?pct+'% complete':'Started'}</div>
-      </div>
-    </div>`;
-  }).join('');
 }
 function renderSubtitleRow(item, genres){
   const el=document.getElementById('ip-subtitle-row');
@@ -1966,7 +1846,7 @@ function getCatItems(type){
   if(st.sort==='title') res.sort((a,b)=>showName(a).localeCompare(showName(b),undefined,{numeric:true}));
   else if(st.sort==='year') res.sort((a,b)=>(b.year||0)-(a.year||0));
   else if(st.sort==='rating') res.sort((a,b)=>(b.rating||0)-(a.rating||0));
-  else res.sort((a,b)=>b.added-a.added);
+  else res.sort((a,b)=>isStarted(b)-isStarted(a)||b.added-a.added); // not started yet goes last
   return res;
 }
 
@@ -1975,6 +1855,7 @@ let LIB_DETAILS={};
 function tmdbImg(p,size){return p?`https://image.tmdb.org/t/p/${size||'w1280'}/${p}`:null}
 function hrsMin(m){if(!m)return null;const h=Math.floor(m/60),mm=m%60;return (h?h+'h ':'')+(mm?mm+'m':'').trim()}
 async function fetchItemDetails(item){
+  await loadDetails();
   const d=LIB_DETAILS[metaKey(item)];
   if(!d) return null;
   const desc=d.ov||d.d||'';
@@ -2027,29 +1908,14 @@ function renderItemDetails(item, d){
 }
 
 // ═══ Featured titles on the home slider ═══
-async function loadDetails(){
-  try{
-    const r=await fetch('details.json',{cache:'no-cache'});
-    if(r.ok) LIB_DETAILS=await r.json();
-    let changed=false;
-    Object.entries(LIB_DETAILS).forEach(([k,d])=>{if(d.b&&!BACKDROPS[k]){BACKDROPS[k]=tmdbImg(d.b);changed=true;}});
-    if(changed){saveBackdrops();buildHero();}
-  }catch(e){}
+// Loaded only when a page needs it (item, profile): it is the biggest file on the site.
+let _details=null;
+function loadDetails(){
+  return _details=_details||fetch('details.json',{cache:'no-cache'}).then(r=>r.ok?r.json():{}).then(d=>{
+    LIB_DETAILS=d;
+    items.forEach(i=>{const k=metaKey(i),b=d[k]&&d[k].b;if(b&&!i.backdrop) BACKDROPS[k]=tmdbImg(b)});
+  }).catch(()=>{_details=null});
 }
-function getHeroItems(){
-  const f=items.filter(i=>i.featured).sort((a,b)=>(a.featuredOrder??999)-(b.featuredOrder??999)||(b.added||0)-(a.added||0));
-  if(f.length) return f.slice(0,10);
-  const def=MIG_20261018.map(([t,ty])=>items.find(i=>i.type===ty&&i.title.toLowerCase()===t.toLowerCase())).filter(Boolean);
-  if(def.length) return def;
-  const r=items.filter(i=>i.rating>=8&&i.review);
-  return r.length>0?r.sort(()=>Math.random()-.5).slice(0,6):items.slice(0,6);
-}
-const MIG_20261018=[
-  ['Slow Horses','show'],['The Gentlemen','show'],['MobLand','show'],
-  ['Spider-Man: Brand New Day','movie'],['Mayday','movie'],['The Sheep Detectives','movie'],
-];
-// edit modal: featured checkbox
-
 // ═══ One-time update (Oct 18 2026, b): full sync from library_merged.csv ═══
 // Ratings/status from the CSV, duplicate entries merged, canonical titles, Top-100 rank kept on items,
 // and profiles (scores, genre, poster, credits, overview) for items that had none. Sources: IMDb, Rotten Tomatoes, Metacritic, Wikipedia.
@@ -2102,21 +1968,6 @@ function place(){
   const h=hero.getBoundingClientRect(),r=ref.getBoundingClientRect();
   Object.assign(deck.style,{left:(r.left-h.left-50)+'px',top:(r.top-h.top)+'px',width:r.width+'px',height:r.height+'px'});
 }
-// slider: your featured picks first, then filled up to 20 with well-rated movies and shows (no games), alternating
-const HERO_EXCLUDE=['shameless','everything everywhere all at once','daredevil: born again','avatar 2','the wire','john wick'];
-const HERO_PIN=['severance','obsession']; // always shown, at the end of the slider
-const _getHeroItems=getHeroItems;
-getHeroItems=function(){
-  const MAX=20,skip=i=>i.type==='game'||HERO_EXCLUDE.includes(String(i.title).toLowerCase()),base=_getHeroItems().filter(i=>!skip(i)).slice(0,MAX),seen=new Set(base.map(i=>i.id)),out=base.slice();
-  const pool={movie:[],show:[]};
-  items.filter(i=>!seen.has(i.id)&&!skip(i)&&pool[i.type]&&posterCache[metaKey(i)]&&(i.rating||0)>=8)
-    .sort((a,b)=>(b.watchedAt||b.added||0)-(a.watchedAt||a.added||0))
-    .forEach(i=>pool[i.type].push(i));
-  const order=['movie','show'];let k=0;
-  while(out.length<MAX-HERO_PIN.length&&(pool.movie.length||pool.show.length)){const t=order[k++%2];if(pool[t].length) out.push(pool[t].shift())}
-  HERO_PIN.forEach(t=>{const it=items.find(i=>(i.type==='movie'||i.type==='show')&&String(i.title).toLowerCase()===t);if(it&&!out.includes(it)) out.push(it)});
-  return out.slice(0,MAX);
-};
 const _buildHero=buildHero;
 buildHero=function(){
   _buildHero();
@@ -2127,7 +1978,7 @@ buildHero=function(){
   const list=getHeroItems();
   deck.innerHTML=list.map(it=>{
     const p=posterCache[metaKey(it)],pal=BG_PALETTES[it.type]||['#222','#333'];
-    return `<div class="hd-card" data-id="${it.id}" data-click="openDetail(${it.id})">${p?`<img src="${p}" alt="" decoding="async">`:`<div class="hd-fb" style="background:linear-gradient(160deg,${pal[1]},${pal[0]})"><span>${ICONS[it.type]||''}</span></div>`}</div>`;
+    return `<div class="hd-card" data-id="${it.id}" data-click="openDetail(${it.id})">${p?`<img src="${sized(p,440)}" data-full="${p}" data-w="440" alt="" decoding="async">`:`<div class="hd-fb" style="background:linear-gradient(160deg,${pal[1]},${pal[0]})"><span>${ICONS[it.type]||''}</span></div>`}</div>`;
   }).join('');
   timers.forEach(clearTimeout);timers=[];
   layout();place();requestAnimationFrame(place);setTimeout(place,400);
@@ -2237,11 +2088,18 @@ const FRANCHISE_KEYS=['star wars','matrix','mission: impossible','mission imposs
 function showName(i){return String(i.name||i.title)}
 function fullName(i){return showName(i)+(i.name&&!i.name.includes(i.title)?' (original title: '+i.title+')':'')}
 function searchText(i){return (showName(i)+' '+i.title).toLowerCase()}
+// Worked out once per title: the pattern check below is slow, and the rankings ask for it again and again
+const _franchise=new Map();
+const FRANCHISE_RE=FRANCHISE_KEYS.map(k=>k.replace(/^(the|a|an)\s+/,'')).sort((a,b)=>b.length-a.length).map(k=>[k,new RegExp('(^|[^a-z])'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z])')]);
 function franchiseKey(item){
   if(item.series) return item.type+'|'+item.series; // set in the data where the titles don't show it (James Bond, Ocean's)
+  if(_franchise.has(item)) return _franchise.get(item);
+  const k=findFranchise(item);_franchise.set(item,k);return k;
+}
+function findFranchise(item){
   let t=String(item.title||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[’`]/g,"'");
   t=t.replace(/^(the|a|an)\s+/,'');
-  const hit=FRANCHISE_KEYS.map(k=>k.replace(/^(the|a|an)\s+/,'')).filter(k=>new RegExp('(^|[^a-z])'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z])').test(t)).sort((a,b)=>b.length-a.length)[0];
+  const hit=(FRANCHISE_RE.find(([,re])=>re.test(t))||[])[0];
   if(hit) return item.type+'|'+hit.replace(/marvel's /,'').replace('spider man','spider-man').replace('mission impossible','mission: impossible').replace('dark knight','batman').replace("king's man",'kingsman').replace('raiders of the lost ark','indiana jones').replace('battlefront','star wars').replace(/^aliens$/,'alien');
   t=t.split(/\s*[:(]\s*|\s+-\s+/)[0].replace(/\s+(part\s+)?([0-9]+|[ivx]+)$/,'').replace(/\s+(remake|remastered|reloaded|revolutions|resurrections)$/,'').trim();
   return item.type+'|'+t;
@@ -2258,55 +2116,50 @@ function ownerRank(type,list){
 function getTop100(type){
   const l=ownerRank(type,getTopRated(type,999));
   if(type==='game') return l;
-  const own=(LIBRARY.top||{})[type]||[];
-  return onePerFranchise(l).map(i=>own.includes(i.title)?i:l.filter(x=>x.rating===i.rating&&franchiseKey(x)===franchiseKey(i)).sort((a,b)=>a.year-b.year)[0]);
+  const own=(LIBRARY.top||{})[type]||[],groups=new Map();
+  l.forEach(i=>{const k=franchiseKey(i);groups.has(k)?groups.get(k).push(i):groups.set(k,[i])});
+  return [...groups.values()].map(g=>own.includes(g[0].title)?g[0]:g.filter(x=>x.rating===g[0].rating).sort((a,b)=>a.year-b.year)[0]);
 }
-buildSplitPanel=function(sliderId,listId,tabsId,countId,type,topN){
+function buildSplitPanel(sliderId,listId,tabsId,countId,type,topN){
   buildHSlider(sliderId,onePerFranchise(homeTopRated(type)).slice(0,Math.max(topN*2,32)));
   buildGenreTabs(tabsId,type);
   renderClistHome(listId,countId,type);
 };
-renderClistHome=function(listId,countId,type){
+function renderClistHome(listId,countId,type){
   const g=genreFilter['home-'+type]||'All';
-  let all=onePerFranchise(homeTopRated(type));
+  let all=getTop100(type);
   if(g!=='All') all=all.filter(i=>i.genre&&i.genre.toLowerCase().includes(g.toLowerCase()));
   const cnt=document.getElementById(countId);
   if(cnt) cnt.textContent=all.length?`${all.length} rated`:'';
   const el=document.getElementById(listId);
   if(!el) return;
-  el.innerHTML=all.length?all.map((it,i)=>clistRowHTML(it,i)).join(''):`<div class="muted-note" style="text-align:center">No results</div>`;
+  fillList(el,all,clistRowHTML,`<div class="muted-note" style="text-align:center">No results</div>`);
 };
-buildCompletedSection=function(){
+// Recently finished, newest first. LIBRARY.recent holds the owner's own order for titles that got their date together.
+// An old title ticked off long after it was watched has no watchedAt and doesn't belong here.
+function recentlyFinished(){
+  const day=i=>Math.floor(i.watchedAt/864e5);
+  const pinned=(LIBRARY.recent||[]).map(([t,n])=>items.find(i=>i.type===t&&libNorm(i.title)===libNorm(n))).filter(i=>i&&i.watched);
+  const pinDay=Math.max(0,...pinned.filter(i=>i.watchedAt).map(day));
+  const rest=items.filter(i=>i.watched&&i.watchedAt&&!pinned.includes(i)).sort((a,b)=>day(b)-day(a)||(b.year||0)-(a.year||0)||b.id-a.id);
+  return [...rest.filter(i=>day(i)>pinDay),...pinned,...rest.filter(i=>day(i)<=pinDay)];
+}
+function buildCompletedSection(){
   const done=items.filter(i=>i.watched);
   const c=document.getElementById('completed-count');if(c) c.textContent=`${done.length} total`;
-  buildHSlider('completed-slider',mixByType(homeShuffle(done)).slice(0,80));
+  const recent=recentlyFinished();
+  buildHSlider('completed-slider',recent.slice(0,40));
   const listEl=document.getElementById('completed-list');
   if(listEl){
-    const sample=mixByType(homeShuffle(done).slice(20,60)).slice(0,20);
+    const sample=recent.slice(0,20);
     const lc=document.getElementById('completed-list-count');if(lc) lc.textContent=sample.length+' items';
     listEl.innerHTML=sample.map((it,i)=>clistRowHTML(it,i)).join('');
   }
 };
-buildBacklogSection=function(){
-  const bl=items.filter(i=>!i.watched&&i.status!==2&&i.status!==3);
-  const c=document.getElementById('backlog-count');if(c) c.textContent=`${bl.length} total`;
-  buildHSlider('backlog-slider',mixByType(homeShuffle(bl)).slice(0,80));
-  const listEl=document.getElementById('backlog-list');
-  if(listEl){
-    const sample=mixByType(homeShuffle(bl).slice(40,80)).slice(0,20);
-    const lc=document.getElementById('backlog-list-count');if(lc) lc.textContent=sample.length+' items';
-    listEl.innerHTML=sample.map((it,i)=>clistRowHTML(it,i)).join('');
-  }
-};
-// Continue: in-progress titles (LEGO Star Wars and Life is Strange hidden), topped up to 20 with your highest-rated titles not started yet
+// Continue: titles in progress (LEGO Star Wars and Life is Strange hidden)
 const CONTINUE_HIDE=['lego star wars: the skywalker saga','lego star wars','life is strange'];
-function continueList(){
-  const ip=getInProgress().filter(i=>!CONTINUE_HIDE.includes(String(i.title).toLowerCase()));
-  const ids=new Set(ip.map(i=>i.id));
-  const extra=homeShuffle(items.filter(i=>!ids.has(i.id)&&!i.watched&&!isInProgress(i)&&(i.rating||0)>=8&&!CONTINUE_HIDE.includes(String(i.title).toLowerCase())));
-  return [...mixByType(ip),...mixByType(extra)].slice(0,Math.max(40,ip.length));
-}
-renderProgressTrack=function(){
+function continueList(){return mixByType(getInProgress().filter(i=>!CONTINUE_HIDE.includes(String(i.title).toLowerCase())))}
+function renderProgressTrack(){
   const all=continueList();
   const filtered=progFilterType==='all'?all:all.filter(i=>i.type===progFilterType);
   const track=document.getElementById('progress-track');
@@ -2316,21 +2169,19 @@ renderProgressTrack=function(){
   track.innerHTML=filtered.map(item=>{
     applyAndEnrich(item);
     const poster=posterCache[metaKey(item)];
-    const bg=poster?`background-image:url(${poster});background-size:cover;background-position:center;`:'';
-    const started=isInProgress(item),partial=item.status===3,pct=partial?0:(item.progress||0);
+    const partial=item.status===3,pct=partial?0:(item.progress||0);
     return`<div class="pcard" data-id="${item.id}" data-click="openDetail(${item.id})">
-      <div class="pcard-icon" style="${bg}">${poster?'':ICONS[item.type]}</div>
+      <div class="pcard-icon">${poster?posterImg(poster,120):ICONS[item.type]}</div>
       <div class="pcard-info">
         <div class="pcard-type ${item.type}">${TYPE_LABEL[item.type]}</div>
         <div class="pcard-title" title="${fullName(item)}">${showName(item)}</div>
         ${partial?'':`<div class="pcard-bar-wrap"><div class="pcard-bar ${item.type}" style="width:${pct}%"></div></div>`}
-        <div class="pcard-prog">${!started?'Not started':partial?statusInfo(item).label:pct?pct+'% complete':'Started'}</div>
+        <div class="pcard-prog">${partial?statusInfo(item).label:pct?pct+'% complete':'Started'}</div>
       </div>
     </div>`;
   }).join('');
 };
-const _buildProgress_e=buildProgress;
-buildProgress=function(){
+function buildProgress(){
   const s=document.getElementById('progress-section');
   if(!continueList().length){if(s) s.style.display='none';return}
   if(s) s.style.display='block';
@@ -2341,7 +2192,7 @@ buildProgress=function(){
 const HERO_LIST=LIBRARY.hero;
 const HERO_ANIMATED=new Set(["movie|Coco", "movie|Finding Nemo", "movie|Grave of the Fireflies", "movie|How to Train Your Dragon", "movie|Klaus", "movie|Minions", "movie|Minions: The Rise of Gru", "movie|Monsters, Inc.", "movie|Princess Mononoke", "movie|Spider-Man: Across the Spider-Verse", "movie|Spider-Man: Into the Spider-Verse", "movie|Spirited Away", "movie|The Incredibles", "movie|The Iron Giant", "movie|The Lion King", "movie|Toy Story", "movie|Toy Story 3", "movie|Up", "movie|WALL-E", "movie|WALL·E", "movie|Your Name", "movie|Your Name.", "show|Arcane", "show|Archer", "show|Attack on Titan", "show|Avatar: The Last Airbender", "show|Batman: The Animated Series", "show|BoJack Horseman", "show|Cowboy Bebop", "show|Cyberpunk 2077", "show|Cyberpunk: Edgerunners", "show|Death Note", "show|Family Guy", "show|Frieren: Beyond Journey's End", "show|Fullmetal Alchemist: Brotherhood", "show|Futurama", "show|Gravity Falls", "show|Hunter X Hunter", "show|Hunter x Hunter", "show|Invincible", "show|Neon Genesis Evangelion", "show|One Piece", "show|One Punch Man", "show|Rick and Morty", "show|South Park", "show|The Simpsons", "show|Vinland Saga", "show|X-Men '97"].map(k=>libNorm(k.split('|')[0])+'|'+libNorm(k.split('|').slice(1).join('|'))));
 function heroIsAnimated(i){return /animation|anime/i.test(i.genre||'')||HERO_ANIMATED.has(libNorm(i.type)+'|'+libNorm(i.title))}
-getHeroItems=function(){
+function getHeroItems(){
   const out=[];
   HERO_LIST.forEach(([type,title])=>{
     const it=items.find(i=>i.type===type&&libNorm(i.title)===libNorm(title));
@@ -2368,7 +2219,5 @@ initTheme();
 load();
 applySources();
 items.forEach(i=>{const m=metaCache[metaKey(i)];if(m){applyMeta(i,m);if(m.poster) posterCache[metaKey(i)]=m.poster;}});
-renderAll();
-['movie','show','game'].forEach(t=>buildCatGenreBar(t));
-enrichAllItems();
-loadDetails();
+buildNavDropdowns();
+route();

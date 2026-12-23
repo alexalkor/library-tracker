@@ -70,8 +70,8 @@ else {
     if (!L.items.some((i) => i.type === type && norm(i.title) === norm(title))) fail(`top: "${title}" (${type}) is not in items`);
   }
   L.items.forEach((i) => { if (i.series != null && !/^[a-z0-9 '-]+$/.test(i.series)) fail(`${i.title}: series must be plain lowercase text`); });
-  L.hero.forEach(([type, title]) => {
-    if (!L.items.some((i) => i.type === type && norm(i.title) === norm(title))) fail(`hero: "${title}" (${type}) is not in items`);
+  for (const list of ['hero', 'recent']) (L[list] || []).forEach(([type, title]) => {
+    if (!L.items.some((i) => i.type === type && norm(i.title) === norm(title))) fail(`${list}: "${title}" (${type}) is not in items`);
   });
 }
 

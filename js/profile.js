@@ -1,5 +1,5 @@
 // Profile page: a summary of the whole library, worked out in the browser from data/library.js and details.json.
-// Loaded after app.js and uses its helpers (items, esc, mCardHTML, LIB_DETAILS, TYPE_LABEL).
+// Loaded before app.js, which calls buildProfile; uses app.js helpers (items, esc, mCardHTML, LIB_DETAILS, TYPE_LABEL).
 function profileStats(list){
   const rated=list.filter(i=>i.rating>0);
   const avg=rated.length?rated.reduce((a,i)=>a+i.rating,0)/rated.length:0;
@@ -47,7 +47,7 @@ function buildProfile(){
   const directors=profileTop(items.filter(i=>i.type==='movie'),i=>_split(det(i).dir),2);
   const creators=profileTop(items.filter(i=>i.type==='show'),i=>_split(det(i).cr||det(i).dir).slice(0,2),2);
   const studios=profileTop(items.filter(i=>i.type==='game'),i=>_split(det(i).dev).slice(0,1),2);
-  const recent=items.filter(i=>i.watched&&i.watchedAt).sort((a,b)=>b.watchedAt-a.watchedAt).slice(0,12);
+  const recent=recentlyFinished().slice(0,12);
   el.innerHTML=`
     <div class="pf-tiles pf-main">${tile(all.total,'titles')}${tile(all.done,'finished')}${tile(all.rated,'rated')}${tile(all.tens,'rated 10/10')}</div>
     <div class="pf-grid">${types}</div>

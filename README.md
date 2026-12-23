@@ -17,9 +17,10 @@ Use this repo as a template to run the same setup for yourself: see
 
 ## Features
 
-- Home with a hero slider, shelves per type, Continue and Backlog rails.
+- Home with a hero slider, shelves per type, Continue and Recently completed.
 - Movies, Shows and Games pages with genre, status, sort and search.
-- Top 100 across everything or per type.
+- Top 100 per type: only titles I finished or started, by my rating, then the public scores.
+- Every page and title has its own link (`/#top100`, `/#movies/12-the-matrix`).
 - Profile: totals, my rating spread, how I rate against the critics,
   favorite genres, directors, show creators and game studios.
 - Item pages with description, credits, runtime and all four ratings.
@@ -31,8 +32,8 @@ Use this repo as a template to run the same setup for yourself: see
 
 | Path | What it is |
 |---|---|
-| `index.html`, `js/app.js`, `js/profile.js` | The site. `js/theme.js` sets light or dark before the page paints. |
-| `data/library.js` | The whole library: one line per title, plus the home slider (`hero`). |
+| `index.html`, `css/app.css`, `js/app.js`, `js/profile.js` | The site. `js/theme.js` sets light or dark before the page paints. |
+| `data/library.js` | The whole library: one line per title, plus the home slider (`hero`), the owner's own ranking (`top`) and Recently finished (`recent`). |
 | `details.json` | Descriptions, credits and backdrops, keyed `"Title\|\|type"`. |
 | `scripts/add-title.mjs` | Adds a title with its poster and details, looked up on TVMaze, Wikipedia and Steam (optional TMDB / OMDb keys from the environment). |
 | `scripts/check.mjs` | Data, privacy and security check, run before every push and in CI. |
