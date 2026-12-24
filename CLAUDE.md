@@ -39,3 +39,8 @@ library.alkor.dev on every push to `main`.
   keys for `add-title.mjs` come from the environment only.
 - The server is nginx: `.htaccess` may be ignored. Headers and blocks belong
   in the hosting panel.
+
+## Checks and safety
+- Run `sh scripts/check.sh` before every push (CI runs the same file). Fix the cause of a failure; never skip a check or retry it into green, because a green that means nothing hides real breakage.
+- Once per clone: `git config core.hooksPath .githooks`, so a failing check stops the push. It switches off `.git/hooks`, so copy any hooks found there into `.githooks` first.
+- To try the change as a user would, follow `.claude/skills/verify/SKILL.md`.
