@@ -1,0 +1,8 @@
+{
+  "timezone": "Europe/London",
+  "language": "en",
+  "platforms": ["PC", "PS5"],
+  "services": ["Netflix"],
+  "avoid": ["horror"],
+  "notes": ""
+}
