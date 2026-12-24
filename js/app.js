@@ -2106,8 +2106,9 @@ function findFranchise(item){
   return item.type+'|'+t;
 }
 function onePerFranchise(list){const seen=new Set();return list.filter(i=>{const k=franchiseKey(i);if(seen.has(k)) return false;seen.add(k);return true})}
-// top-rated, ties shuffled per visit
-function homeTopRated(type){return ownerRank(type,getTopRated(type,999).sort((a,b)=>(b.rating||0)-(a.rating||0)||homeRand(a.id)-homeRand(b.id)))}
+// top-rated, ties shuffled per visit. Animation/anime stays off the home page (Alex, 2026-12-24) but keeps ranking
+// everywhere else: the full Top 100 page (getTop100 below) is never filtered.
+function homeTopRated(type){return ownerRank(type,getTopRated(type,999).filter(i=>!heroIsAnimated(i)).sort((a,b)=>(b.rating||0)-(a.rating||0)||homeRand(a.id)-homeRand(b.id)))}
 // The owner's own order (LIBRARY.top = {movie:[titles],show:[titles]}) goes first, even for a title with no rating yet; the rest keep their order
 function ownerRank(type,list){
   const own=((LIBRARY.top||{})[type]||[]).map(t=>items.find(i=>i.type===type&&libNorm(i.title)===libNorm(t))).filter(Boolean);
@@ -2128,7 +2129,8 @@ function buildSplitPanel(sliderId,listId,tabsId,countId,type,topN){
 };
 function renderClistHome(listId,countId,type){
   const g=genreFilter['home-'+type]||'All';
-  let all=getTop100(type);
+  // Home-only: hide animation/anime from the ranked list too (full Top 100 page keeps it).
+  let all=getTop100(type).filter(i=>!heroIsAnimated(i));
   if(g!=='All') all=all.filter(i=>i.genre&&i.genre.toLowerCase().includes(g.toLowerCase()));
   const cnt=document.getElementById(countId);
   if(cnt) cnt.textContent=all.length?`${all.length} rated`:'';
@@ -2138,11 +2140,12 @@ function renderClistHome(listId,countId,type){
 };
 // Recently finished, newest first. LIBRARY.recent holds the owner's own order for titles that got their date together.
 // An old title ticked off long after it was watched has no watchedAt and doesn't belong here.
+// Animation/anime stays off this home panel (Alex, 2026-12-24); it still counts everywhere else.
 function recentlyFinished(){
   const day=i=>Math.floor(i.watchedAt/864e5);
-  const pinned=(LIBRARY.recent||[]).map(([t,n])=>items.find(i=>i.type===t&&libNorm(i.title)===libNorm(n))).filter(i=>i&&i.watched);
+  const pinned=(LIBRARY.recent||[]).map(([t,n])=>items.find(i=>i.type===t&&libNorm(i.title)===libNorm(n))).filter(i=>i&&i.watched&&!heroIsAnimated(i));
   const pinDay=Math.max(0,...pinned.filter(i=>i.watchedAt).map(day));
-  const rest=items.filter(i=>i.watched&&i.watchedAt&&!pinned.includes(i)).sort((a,b)=>day(b)-day(a)||(b.year||0)-(a.year||0)||b.id-a.id);
+  const rest=items.filter(i=>i.watched&&i.watchedAt&&!heroIsAnimated(i)&&!pinned.includes(i)).sort((a,b)=>day(b)-day(a)||(b.year||0)-(a.year||0)||b.id-a.id);
   return [...rest.filter(i=>day(i)>pinDay),...pinned,...rest.filter(i=>day(i)<=pinDay)];
 }
 function buildCompletedSection(){
